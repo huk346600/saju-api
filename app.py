@@ -1,80 +1,63 @@
 from flask import Flask, request, jsonify
-from datetime import datetime, timedelta
-from skyfield.api import load
-import numpy as np
+from datetime import datetime
 from korean_lunar_calendar import KoreanLunarCalendar
 
 app = Flask(__name__)
 
-ts = load.timescale()
-eph = load('de421.bsp')
-
-earth = eph['earth']
-sun = eph['sun']
-
-# 24절기 황경
-SOLAR_TERMS = [
-    315, 330, 345, 0, 15, 30, 45, 60, 75, 90, 105, 120,
-    135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300
-]
-
-gan = ["甲","乙","丙","丁","戊","己","庚","辛","壬","癸"]
-ji = ["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"]
-
-def solar_longitude(t):
-    astrometric = earth.at(t).observe(sun)
-    apparent = astrometric.apparent()
-    lon, lat, distance = apparent.ecliptic_latlon()
-    return lon.degrees % 360
-
-def find_solar_terms(year):
-    results = []
-    start = datetime(year, 1, 1)
-    
-    for deg in SOLAR_TERMS:
-        dt = start
-        for _ in range(366):
-            t = ts.utc(dt.year, dt.month, dt.day)
-            lon = solar_longitude(t)
-            
-            if abs(lon - deg) < 1:
-                results.append((deg, dt))
-                break
-            dt += timedelta(hours=6)
-    
-    return sorted(results, key=lambda x: x[1])
-
-def get_month_index(dt, solar_terms):
-    for i, (deg, term_date) in enumerate(solar_terms):
-        if dt < term_date:
-            return (i - 1) % 12
-    return 11
+gan = ["갑","을","병","정","무","기","경","신","임","계"]
+ji = ["자","축","인","묘","진","사","오","미","신","유","술","해"]
 
 def ganji_year(year):
     base = 1984
     diff = year - base
     return gan[diff % 10] + ji[diff % 12]
 
-def ganji_day(date):
-    base_date = datetime(1984, 2, 2)
-    diff = (date - base_date).days
-    return gan[diff % 10] + ji[diff % 12]
-
-def ganji_hour(day_gan, hour):
-    hour_branch = (hour // 2) % 12
-    day_index = gan.index(day_gan)
-    stem_index = (day_index * 2 + hour_branch) % 10
-    return gan[stem_index] + ji[hour_branch]
-
 def ganji_month(year, month_index):
     base = (year * 12 + month_index)
     return gan[base % 10] + ji[month_index % 12]
+
+def ganji_day(dt):
+    base = datetime(1984, 2, 2)
+    diff = (dt - base).days
+    return gan[diff % 10] + ji[diff % 12]
+
+def ganji_hour(day_gan, hour):
+    index = (gan.index(day_gan) * 2 + hour // 2) % 10
+    return gan[index] + ji[(hour // 2) % 12]
+
+def get_month_index(dt):
+    month = dt.month
+    
+    if month == 1:
+        return 11
+    elif month == 2:
+        return 0
+    elif month == 3:
+        return 1
+    elif month == 4:
+        return 2
+    elif month == 5:
+        return 3
+    elif month == 6:
+        return 4
+    elif month == 7:
+        return 5
+    elif month == 8:
+        return 6
+    elif month == 9:
+        return 7
+    elif month == 10:
+        return 8
+    elif month == 11:
+        return 9
+    else:
+        return 10
 
 @app.route('/saju', methods=['GET'])
 def saju():
     birth = request.args.get('birth')
     calendar_type = request.args.get('calendar', 'solar')
-    
+
     try:
         dt = datetime.strptime(birth, "%Y-%m-%d %H:%M")
     except:
@@ -86,17 +69,13 @@ def saju():
         try:
             cal.setLunarDate(dt.year, dt.month, dt.day, False)
         except:
-            return jsonify({"error": "음력 날짜 변환 오류"})
+            return jsonify({"error": "음력 변환 오류"})
         
         dt = datetime(cal.solarYear, cal.solarMonth, cal.solarDay, dt.hour, dt.minute)
     else:
-        try:
-            cal.setSolarDate(dt.year, dt.month, dt.day)
-        except:
-            return jsonify({"error": "양력 날짜 오류"})
+        cal.setSolarDate(dt.year, dt.month, dt.day)
 
-    solar_terms = find_solar_terms(dt.year)
-    month_index = get_month_index(dt, solar_terms)
+    month_index = get_month_index(dt)
 
     year_g = ganji_year(dt.year)
     month_g = ganji_month(dt.year, month_index)
@@ -118,11 +97,5 @@ def saju():
             "month": month_g,
             "day": day_g,
             "hour": hour_g
-        },
-        "lunar": {
-            "year": cal.lunarYear,
-            "month": cal.lunarMonth,
-            "day": cal.lunarDay,
-            "leap": cal.isIntercalation
         }
     })
