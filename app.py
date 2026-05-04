@@ -72,30 +72,47 @@ def ganji_month(year, month_index):
 
 @app.route('/saju', methods=['GET'])
 def saju():
-    birth = request.args.get('birth')  # YYYY-MM-DD HH:MM
+    birth = request.args.get('birth')
+    calendar_type = request.args.get('calendar', 'solar')
     
     try:
         dt = datetime.strptime(birth, "%Y-%m-%d %H:%M")
     except:
-        return jsonify({"error": "형식 오류"})
+        return jsonify({"error": "형식 오류: YYYY-MM-DD HH:MM"})
 
-    # 절기 계산
+    cal = KoreanLunarCalendar()
+
+    if calendar_type == "lunar":
+        try:
+            cal.setLunarDate(dt.year, dt.month, dt.day, False)
+        except:
+            return jsonify({"error": "음력 날짜 변환 오류"})
+        
+        dt = datetime(cal.solarYear, cal.solarMonth, cal.solarDay, dt.hour, dt.minute)
+    else:
+        try:
+            cal.setSolarDate(dt.year, dt.month, dt.day)
+        except:
+            return jsonify({"error": "양력 날짜 오류"})
+
     solar_terms = find_solar_terms(dt.year)
-
-    # 월 index 계산
     month_index = get_month_index(dt, solar_terms)
 
-    # 음력 변환
-    cal = KoreanLunarCalendar()
-    cal.setSolarDate(dt.year, dt.month, dt.day)
-
-    # 사주 계산
     year_g = ganji_year(dt.year)
     month_g = ganji_month(dt.year, month_index)
     day_g = ganji_day(dt)
     hour_g = ganji_hour(day_g[0], dt.hour)
 
     return jsonify({
+        "input": {
+            "calendar": calendar_type,
+            "birth": birth
+        },
+        "converted_solar": {
+            "year": dt.year,
+            "month": dt.month,
+            "day": dt.day
+        },
         "saju": {
             "year": year_g,
             "month": month_g,
@@ -107,9 +124,5 @@ def saju():
             "month": cal.lunarMonth,
             "day": cal.lunarDay,
             "leap": cal.isIntercalation
-        },
-        "solar_terms": solar_terms
+        }
     })
-
-if __name__ == '__main__':
-    app.run()
