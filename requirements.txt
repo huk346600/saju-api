@@ -1,0 +1,6 @@
+flask
+skyfield
+korean-lunar-calendar
+numpy
+pytz
+gunicorn
